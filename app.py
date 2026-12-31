@@ -1,10 +1,11 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from seslen_tts import Seslen, wav_yaz
 import os
 import uuid
 
-app = FastAPI()
+app = FastAPI(title="Zaza Ses Motoru")
 motor = None
 
 class Istek(BaseModel):
@@ -19,17 +20,37 @@ def ana():
 def seslendir(istek: Istek):
     global motor
 
-    if motor is None:
-        motor = Seslen()
+    if not istek.metin.strip():
+        raise HTTPException(400, "Metin boş.")
 
-    dosya = "/tmp/" + str(uuid.uuid4()) + ".wav"
+    try:
+        if motor is None:
+            motor = Seslen()
 
-    wav_yaz(
-        dosya,
-        motor.tum(istek.metin, ses=istek.ses, uslup="masal")
-    )
+        dosya = "/tmp/" + str(uuid.uuid4()) + ".wav"
 
-    return {
-        "durum": "başarılı",
-        "ses_url": "/ses/" + os.path.basename(dosya)
-    }
+        dalga = motor.tum(
+            istek.metin,
+            ses=istek.ses,
+            uslup="masal"
+        )
+
+        wav_yaz(dosya, dalga)
+
+        return {
+            "durum": "başarılı",
+            "ses_url": "/ses/" + os.path.basename(dosya)
+        }
+
+    except Exception as hata:
+        raise HTTPException(500, str(hata))
+
+@app.get("/ses/{dosya}")
+def ses_dinle(dosya: str):
+    guvenli_ad = os.path.basename(dosya)
+    yol = "/tmp/" + guvenli_ad
+
+    if not os.path.isfile(yol):
+        raise HTTPException(404, "Ses dosyası bulunamadı.")
+
+    return FileResponse(yol, media_type="audio/wav")
